@@ -181,8 +181,7 @@ script:
     then:
       - script.execute: buzzer_click
   # Sets the rtttl volume from a 0-100% setting. Buzzer Volume uses it, and so
-  # can any other volume setting (the demo's Tune Volume), so they all map the
-  # same way.
+  # can any other volume setting, so they all map the same way.
   #
   # Duty is the only volume control rtttl has. A square wave's fundamental
   # goes as sin(pi*duty), peaking at 50%, so invert that to pick the duty for

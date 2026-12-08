@@ -43,7 +43,7 @@ substitutions:
   friendly_name: SwitchRoo
 
 packages:
-  switchroo: github://MakerRoo/switchroo-firmware/review/v0.6.0/switchroo-v0-6-0-mw.yaml@v0.1.0-rc3
+  switchroo: github://MakerRoo/switchroo-firmware/review/v0.6.0/switchroo-v0-6-0-mw.yaml@v0.1.0
 
 esphome:
   name: ${name}

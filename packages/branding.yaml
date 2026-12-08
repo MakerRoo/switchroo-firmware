@@ -1,5 +1,6 @@
 # MakerRoo branding on the switch's own web page: a header bar with the logo
-# and links to the docs (branding.js, which ESPHome finds beside this file).
+# (to makerroo.com.au) and links to the docs, the source and the firmware
+# files (branding.js, which ESPHome finds beside this file).
 # Home Assistant's "Visit" link on the device page opens that page.
 #
 # local: false is what makes it work. A config with no Wi-Fi network (the

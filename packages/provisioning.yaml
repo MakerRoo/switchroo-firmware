@@ -12,7 +12,7 @@
 #   over the programming pads.
 #
 # Setup sounds (they play at Buzzer Volume, whatever Button Sounds
-# says; the docs have a recording of each, made by tools/render_sounds.py):
+# says; the docs have a recording of each):
 #   setup allowed    two quick rising pips: button 1 allowed Bluetooth setup
 #   connected        a rising four-note chime: first time on the network
 #   setup failed     two falling notes: it couldn't join the network given

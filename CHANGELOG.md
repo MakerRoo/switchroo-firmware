@@ -3,6 +3,13 @@
 Firmware releases, newest first. Each is a tag in this repo and a build on
 [firmware.makerroo.com.au](https://firmware.makerroo.com.au/).
 
+## 0.1.0 (2026-12-08)
+
+The first release, for the v0.6.0 review units: rc3 with these changes.
+
+- The web page's header links to the source code and the firmware files on
+  GitHub, and its MakerRoo logo goes to makerroo.com.au.
+
 ## 0.1.0-rc3 (2026-12-08)
 
 For the v0.6.0 review units.
