@@ -15,7 +15,7 @@
 
 substitutions:
   # The firmware release, stamped into project.version.
-  firmware_version: "0.1.0"
+  firmware_version: "0.1.1"
 
 esphome:
   # One build folder per image: both are named switchroo (switchroo-XXXXXX

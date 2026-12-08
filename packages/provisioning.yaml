@@ -17,6 +17,8 @@
 #   connected        a rising four-note chime: first time on the network
 #   setup failed     two falling notes: it couldn't join the network given
 #                    over Bluetooth (the hotspot page has no failure hook)
+#   identify         two pips a second, with the blue LED's triple flash,
+#                    for 10 s: the Identify (bell) button in an Improv app
 #
 # If the saved network goes away, the hotspot comes back after a minute of
 # failed tries, so the switch can always be moved to a new network.
@@ -27,6 +29,7 @@ substitutions:
   sound_setup_allowed: "allowed:d=16,o=7,b=200:e,a"
   sound_connected: "connected:d=16,o=6,b=180:g,c7,e7,8g7"
   sound_setup_failed: "failed:d=8,o=7,b=140:e,4a6"
+  sound_identify: "identify:d=16,o=7,b=150:e,p,e"
 
 wifi:
   id: wifi_component
@@ -50,10 +53,36 @@ wifi:
 
 captive_portal:
 
+output:
+  # Improv's status indicator, passed on to the blue LED. Improv has no
+  # Identify trigger: Identify only changes the blink, to three 100 ms flashes
+  # a second for 10 s. Three flashes starting within 600 ms happen in no
+  # other state but PROVISIONING (a steady 100 ms blink), so outside that
+  # they mean Identify: chirp once per triple, in the pause after it.
+  - platform: template
+    id: improv_indicator
+    type: binary
+    write_action:
+      - lambda: |-
+          state ? id(status_led_blue).turn_on() : id(status_led_blue).turn_off();
+          if (!state)
+            return;
+          static uint32_t starts[3] = {0, 0, 0};
+          static uint32_t last_chirp = 0;
+          const uint32_t now = millis();
+          starts[0] = starts[1];
+          starts[1] = starts[2];
+          starts[2] = now;
+          if (starts[0] != 0 && now - starts[0] <= 600 && now - last_chirp > 800 &&
+              id(improv_ble_component).get_improv_state() != improv::STATE_PROVISIONING) {
+            last_chirp = now;
+            id(buzzer).play("${sound_identify}");
+          }
+
 improv_ble:
   id: improv_ble_component
   authorizer: touch_1
-  status_indicator: status_led_blue
+  status_indicator: improv_indicator
   # Also chime when Wi-Fi is changed over Bluetooth later.
   on_provisioned:
     - script.execute: play_setup_chime

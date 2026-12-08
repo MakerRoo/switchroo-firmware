@@ -3,6 +3,13 @@
 Firmware releases, newest first. Each is a tag in this repo and a build on
 [firmware.makerroo.com.au](https://firmware.makerroo.com.au/).
 
+## 0.1.1 (2026-12-08)
+
+- **Identify** in an Improv app (the bell button on improv-wifi.com) now
+  sounds the buzzer as well as flashing the blue LED: two pips after each
+  triple flash, for 10 seconds, so you can find the switch you're setting
+  up.
+
 ## 0.1.0 (2026-12-08)
 
 The first release, for the v0.6.0 review units: rc3 with these changes.
