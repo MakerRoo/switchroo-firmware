@@ -1,0 +1,14 @@
+# Colour names for the backlight colour selects, as a select options list.
+# switchroo::named_colour() (components/switchroo) turns each name into RGBW, so a
+# new colour needs adding in both places.
+# Used with: options: !include backlight_colours.yaml
+- "White (W)"
+- "White (RGB)"
+- "Warm White"
+- "Red"
+- "Amber"
+- "Green"
+- "Cyan"
+- "Blue"
+- "Purple"
+- "Pink"

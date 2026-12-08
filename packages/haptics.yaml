@@ -1,0 +1,101 @@
+# The DRV2605L haptic driver and the per-button haptic settings. Needs a
+# board file (for the I2C bus, bus_a) and switch.yaml (it adds to
+# on_button_press).
+
+substitutions:
+  settings_category: config
+
+web_server:
+  sorting_groups:
+    - id: haptics_group
+      name: "Haptics"
+      sorting_weight: 30
+
+# DRV2605L haptic driver — not a built-in ESPHome component.
+# Pinned to a commit; the repo has no tags or releases.
+# Consider vendoring a local copy if the haptics need tuning: upstream skips
+# auto-calibration and the open-loop ERM setup the datasheet recommends
+# (DRV2605L SLOS854D §9.3.1 steps 5 and 7), writes FEEDBACK=0x00 (zeroing
+# brake factor and loop gain from their 0x36 defaults), and never sets
+# RATED_VOLTAGE/OD_CLAMP for this 2.7V motor.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/RAR/esphome-drv2605
+      ref: 19f6e66294b7b52039e264f3621bd038177f4a06
+    components: [drv2605]
+    refresh: never
+
+# Address defaults to 0x5A, per datasheet §8.5.3.1.
+drv2605:
+  id: haptic
+  motor_type: ERM      # KOTL Z3OC1T8219731, 2.7V 85mA cylindrical DC vibration motor
+  library: 1           # TS2200 library A; revisit when tuning for a 2.7V actuator
+
+switch:
+  - platform: template
+    name: "Button 1 Haptic"
+    id: button_1_haptic
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: "Button 2 Haptic"
+    id: button_2_haptic
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: "Button 3 Haptic"
+    id: button_3_haptic
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+select:
+  - platform: template
+    name: "Button 1 Haptic Effect"
+    id: button_1_haptic_effect
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "001 - Strong Click 100%"
+    options: !include haptic_effects.yaml
+  - platform: template
+    name: "Button 2 Haptic Effect"
+    id: button_2_haptic_effect
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "001 - Strong Click 100%"
+    options: !include haptic_effects.yaml
+  - platform: template
+    name: "Button 3 Haptic Effect"
+    id: button_3_haptic_effect
+    web_server: {sorting_group_id: haptics_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "001 - Strong Click 100%"
+    options: !include haptic_effects.yaml
+
+script:
+  # Buttons 1-3, through switch.yaml's hook.
+  - id: !extend on_button_press
+    then:
+      - if:
+          condition:
+            lambda: |-
+              switch_::Switch *on[] = {id(button_1_haptic), id(button_2_haptic), id(button_3_haptic)};
+              return n >= 1 && n <= 3 && on[n - 1]->state;
+          then:
+            - drv2605.play_effect:
+                id: haptic
+                effect: !lambda |-
+                  select::Select *fx[] = {id(button_1_haptic_effect), id(button_2_haptic_effect), id(button_3_haptic_effect)};
+                  return (uint8_t) atoi(fx[n - 1]->current_option().c_str());

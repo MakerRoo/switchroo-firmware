@@ -1,0 +1,176 @@
+# What a button press sounds like: per-button Sound and Tone settings, and
+# Button Sounds, which mutes them all at once (for quiet hours) without
+# losing each button's choice. Needs a board file (for the buzzer driver) and
+# switch.yaml (it adds to on_button_press and on_button_release).
+
+substitutions:
+  settings_category: config
+
+web_server:
+  sorting_groups:
+    - id: sounds_group
+      name: "Sounds"
+      sorting_weight: 20
+
+script:
+  # One place deciding what a button press sounds like. Takes the calling
+  # button's tune so the per-button pitches still work in the tone modes.
+  # The click and the tone share one ledc output, so the click must finish
+  # before rtttl takes it over - hence script.wait rather than firing both.
+  # The Click Down/Up clicks are not played here: button_sound and
+  # button_release_sound (below) play them on the press and the release.
+  - id: press_sound
+    mode: restart
+    parameters:
+      sound_mode: string
+      tone_sel: string
+      rising: bool
+    then:
+      - if:
+          condition:
+            switch.is_on: buzzer_on_press
+          then:
+            - if:
+                condition:
+                  lambda: 'return sound_mode == "Click" || sound_mode == "Click + Tone";'
+                then:
+                  - script.execute: buzzer_click
+                  - script.wait: buzzer_click
+            - if:
+                condition:
+                  lambda: 'return sound_mode == "Tone" || sound_mode == "Click + Tone" || sound_mode == "Click Down/Up + Tone";'
+                then:
+                  - script.execute:
+                      id: play_button_tone
+                      tone_sel: !lambda 'return tone_sel;'
+                      rising: !lambda 'return rising;'
+
+  # A press: on Click Down/Up the down click, then press_sound. A config with
+  # more buttons calls these for its own (see on_button_press below).
+  - id: button_sound
+    parameters:
+      sound_mode: string
+      tone_sel: string
+      rising: bool
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: buzzer_on_press
+              - lambda: 'return sound_mode.rfind("Click Down/Up", 0) == 0;'
+          then:
+            - script.execute: buzzer_click
+      - script.execute:
+          id: press_sound
+          sound_mode: !lambda 'return sound_mode;'
+          tone_sel: !lambda 'return tone_sel;'
+          rising: !lambda 'return rising;'
+  # A release: the up click of Click Down/Up, with or without a tone.
+  - id: button_release_sound
+    parameters:
+      sound_mode: string
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: buzzer_on_press
+              - lambda: 'return sound_mode.rfind("Click Down/Up", 0) == 0;'
+          then:
+            - script.execute: buzzer_click
+
+  # Buttons 1-3, through switch.yaml's hooks. rising is whether the press
+  # turned the button on, for the tone modes' up/down pitches.
+  - id: !extend on_button_press
+    then:
+      - if:
+          condition:
+            lambda: 'return n >= 1 && n <= 3;'
+          then:
+            - script.execute:
+                id: button_sound
+                sound_mode: !lambda |-
+                  select::Select *s[] = {id(button_1_sound), id(button_2_sound), id(button_3_sound)};
+                  return s[n - 1]->current_option().str();
+                tone_sel: !lambda |-
+                  select::Select *s[] = {id(button_1_tone), id(button_2_tone), id(button_3_tone)};
+                  return s[n - 1]->current_option().str();
+                rising: !lambda 'return now_on;'
+  - id: !extend on_button_release
+    then:
+      - if:
+          condition:
+            lambda: 'return n >= 1 && n <= 3;'
+          then:
+            - script.execute:
+                id: button_release_sound
+                sound_mode: !lambda |-
+                  select::Select *s[] = {id(button_1_sound), id(button_2_sound), id(button_3_sound)};
+                  return s[n - 1]->current_option().str();
+
+switch:
+  - platform: template
+    name: "Button Sounds"
+    id: buzzer_on_press
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    icon: mdi:volume-high
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+select:
+  - platform: template
+    name: "Button 1 Tone"
+    id: button_1_tone
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Pitch C/E"
+    options: ['Pitch C/E', 'Pitch D/F#', 'Pitch E/G#', 'Pitch G/B', 'Pitch A/C#', 'Single Beep', 'Double Beep', 'Confirm/Error', 'Power Up/Down']
+  - platform: template
+    name: "Button 1 Sound"
+    id: button_1_sound
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Click + Tone"
+    # "Click Down/Up" clicks on finger down and again on finger up, like a
+    # mechanical switch.
+    options: ["None", "Click", "Click Down/Up", "Click Down/Up + Tone", "Tone", "Click + Tone"]
+  - platform: template
+    name: "Button 2 Tone"
+    id: button_2_tone
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Pitch D/F#"
+    options: ['Pitch C/E', 'Pitch D/F#', 'Pitch E/G#', 'Pitch G/B', 'Pitch A/C#', 'Single Beep', 'Double Beep', 'Confirm/Error', 'Power Up/Down']
+  - platform: template
+    name: "Button 2 Sound"
+    id: button_2_sound
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Click + Tone"
+    options: ["None", "Click", "Click Down/Up", "Click Down/Up + Tone", "Tone", "Click + Tone"]
+  - platform: template
+    name: "Button 3 Tone"
+    id: button_3_tone
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Pitch E/G#"
+    options: ['Pitch C/E', 'Pitch D/F#', 'Pitch E/G#', 'Pitch G/B', 'Pitch A/C#', 'Single Beep', 'Double Beep', 'Confirm/Error', 'Power Up/Down']
+  - platform: template
+    name: "Button 3 Sound"
+    id: button_3_sound
+    web_server: {sorting_group_id: sounds_group}
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "Click + Tone"
+    options: ["None", "Click", "Click Down/Up", "Click Down/Up + Tone", "Tone", "Click + Tone"]

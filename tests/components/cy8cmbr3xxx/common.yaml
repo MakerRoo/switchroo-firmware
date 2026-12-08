@@ -1,0 +1,110 @@
+# Build test for the cy8cmbr3xxx component. The test.<platform>.yaml files add
+# the platform, the I2C bus (id i2c_bus) and the interrupt pin.
+cy8cmbr3xxx:
+  id: touch_chip
+  i2c_id: i2c_bus
+  model: "3116"
+  interrupt_pin: ${interrupt_pin}
+  spo0: host_interrupt
+  spo1: disabled
+  debounce: 3
+  refresh_interval: 120ms
+  state_timeout: 10s
+  proximity_auto_reset: 20s
+  proximity_filter: high
+  channels:
+    - channel: 0
+      type: proximity
+      threshold: 60
+      touch_threshold: 400
+      resolution: 16
+      wake_on_approach: true
+    - channel: 1
+      type: proximity
+      sensitivity: 0.2pF
+    - channel: 2
+    - channel: 3
+      threshold: 100
+      flanking_suppression: true
+
+binary_sensor:
+  - platform: cy8cmbr3xxx
+    id: test_touch_2
+    name: Touch 2
+    channel: 2
+  - platform: cy8cmbr3xxx
+    id: test_prox_0
+    name: Proximity 0
+    channel: 0
+    type: proximity
+  - platform: cy8cmbr3xxx
+    id: test_touch_0
+    name: Touch 0
+    channel: 0
+
+sensor:
+  - platform: cy8cmbr3xxx
+    id: test_diff_0
+    name: Difference Count 0
+    channel: 0
+    type: difference_count
+  - platform: cy8cmbr3xxx
+    id: test_cp_0
+    name: Cp 0
+    channel: 0
+    type: parasitic_capacitance
+    update_interval: 30s
+  - platform: cy8cmbr3xxx
+    id: test_raw_1
+    name: Raw Count 1
+    channel: 1
+    type: raw_count
+  - platform: cy8cmbr3xxx
+    id: test_baseline_1
+    name: Baseline 1
+    channel: 1
+    type: baseline
+
+button:
+  - platform: template
+    id: test_reset_prox
+    name: Reset Proximity Filter
+    on_press:
+      - cy8cmbr3xxx.reset_proximity_filter:
+          id: touch_chip
+          channel: 0
+      - cy8cmbr3xxx.tune:
+          id: touch_chip
+          proximity_filter: low
+          refresh_interval: 40ms
+          channel: 0
+          threshold: 50
+          positive_threshold: 20
+          negative_threshold: 10
+
+select:
+  - platform: template
+    id: test_filter
+    name: Proximity Filter
+    optimistic: true
+    options: ["off", "low", "medium", "high"]
+    initial_option: medium
+    on_value:
+      - cy8cmbr3xxx.tune:
+          id: touch_chip
+          proximity_filter: !lambda "return x;"
+
+number:
+  - platform: template
+    id: test_threshold
+    name: Proximity Threshold
+    optimistic: true
+    min_value: 31
+    max_value: 200
+    step: 1
+    on_value:
+      - cy8cmbr3xxx.tune:
+          id: touch_chip
+          channel: 1
+          threshold: !lambda "return (uint8_t) x;"
+          refresh_interval: !lambda "return 60;"

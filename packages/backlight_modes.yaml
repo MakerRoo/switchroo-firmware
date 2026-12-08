@@ -1,0 +1,193 @@
+# Night Mode and the Approach Glow: what the button backlights show when
+# nobody is at the switch. Needs switch.yaml. radar_approach.yaml (radar
+# images) adds the radar as a wake source; without it, only a touch wakes.
+#
+# The switch is "awake" while someone is at it (the radar sees something
+# within Approach Distance, or a button was just touched), and for Backlight
+# Hold after that. Awake and asleep fade into each other over Backlight Fade
+# Time, or switch at once with Backlight Fade off.
+#
+#   Backlight Night Mode   a button whose backlight is on (its relay is on)
+#       lights only while the switch is awake. Asleep, it goes dark, but its
+#       relay and its Button N Backlight entity stay on.
+#   Backlight Approach Glow
+#       while awake, buttons whose backlight is off glow in Backlight Approach
+#       Glow Colour at Backlight Approach Glow Brightness, so you can find
+#       them in the dark.
+# Both are off here; the radar image turns both on (factory config). Without
+# the radar, Night Mode would leave the "on" buttons dark until touched.
+#
+# With both on, walking up lights the "on" buttons in their own colour and
+# the "off" ones dimly. A disabled button always stays dark.
+#
+# How it draws: the Button N Backlight lights keep their on/off state (which
+# Home Assistant sees, and which an unbound button toggles), and this package
+# paints the LEDs from those states every 20 ms. It writes each button's
+# pixel through its partition, gamma-corrected the way ESPHome does (2.8,
+# never rounding a lit channel down to 0), so with both modes off and nobody
+# about the LEDs show exactly what the lights alone would.
+
+substitutions:
+  settings_category: config
+
+globals:
+  # Set by a wake source (radar_approach.yaml) while something is close.
+  - id: approach_near
+    type: bool
+    initial_value: 'false'
+  # millis() of the last wake: something close, or a touch. 0 = never.
+  - id: approach_last_ms
+    type: uint32_t
+    initial_value: '0'
+
+script:
+  # A touch wakes the switch, so Night Mode shows what you just switched.
+  - id: !extend on_button_press
+    then:
+      - lambda: 'id(approach_last_ms) = millis();'
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (!id(boot_done))
+            return;  // the LED strip buffer doesn't exist yet
+          const uint32_t now = millis();
+          static uint32_t last = 0;
+          const float dt = last == 0 ? 0.0f : (float) (now - last);
+          last = now;
+
+          if (id(approach_near))
+            id(approach_last_ms) = now;
+          const uint32_t hold_ms = (uint32_t) (id(backlight_hold).state * 1000.0f);
+          const bool awake = id(approach_last_ms) != 0 && now - id(approach_last_ms) <= hold_ms;
+
+          // level: 0 asleep, 1 awake, ramping between over Backlight Fade Time.
+          static float level = 0.0f;
+          const float target = awake ? 1.0f : 0.0f;
+          const float ramp_ms = id(backlight_fade).state ? id(backlight_fade_time).state * 1000.0f : 0.0f;
+          if (ramp_ms <= 0.0f) level = target;
+          else if (target > level) level = std::min(target, level + dt / ramp_ms);
+          else level = std::max(target, level - dt / ramp_ms);
+
+          const float on_k = id(night_mode).state ? level : 1.0f;
+          const float glow_k = id(approach_glow).state
+              ? level * id(approach_glow_brightness).state / 100.0f : 0.0f;
+          const auto glow = switchroo::named_colour(id(approach_glow_colour).current_option().str());
+
+          // ESPHome's correction: scale, gamma 2.8, and a lit channel stays >= 1.
+          auto raw = [](float v) -> uint8_t {
+            if (v <= 0.0f) return 0;
+            const int r = (int) (powf(std::min(v, 1.0f), 2.8f) * 255.0f + 0.5f);
+            return (uint8_t) std::max(r, 1);
+          };
+          struct Button {
+            light::LightState *led;
+            switch_::Switch *enabled;
+          };
+          const Button buttons[] = {
+            {id(button_1_led), id(button_1_enabled)},
+            {id(button_2_led), id(button_2_enabled)},
+            {id(button_3_led), id(button_3_enabled)},
+          };
+          bool changed = false;
+          for (const auto &b : buttons) {
+            esphome::Color px(0, 0, 0, 0);
+            if (b.enabled->state) {
+              const auto &cv = b.led->current_values;
+              if (cv.is_on()) {
+                float r, g, bl, w = 0.0f;
+                cv.as_rgbw(&r, &g, &bl, &w);
+                px = esphome::Color(raw(r * on_k), raw(g * on_k), raw(bl * on_k), raw(w * on_k));
+              } else if (glow_k > 0.0f) {
+                px = esphome::Color(raw(glow.r * glow_k), raw(glow.g * glow_k),
+                                    raw(glow.b * glow_k), raw(glow.w * glow_k));
+              }
+            }
+            auto *out = static_cast<light::AddressableLight *>(b.led->get_output());
+            if ((*out)[0].get_raw() != px) {
+              (*out)[0].set_raw(px);
+              changed = true;
+            }
+          }
+          if (changed)
+            static_cast<light::AddressableLight *>(id(backlight_strip).get_output())->schedule_show();
+
+switch:
+  - platform: template
+    name: "Backlight Night Mode"
+    id: night_mode
+    entity_category: ${settings_category}
+    icon: mdi:weather-night
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 10}
+  - platform: template
+    name: "Backlight Approach Glow"
+    id: approach_glow
+    entity_category: ${settings_category}
+    icon: mdi:lightbulb-night-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 20}
+  - platform: template
+    name: "Backlight Fade"
+    id: backlight_fade
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 40}
+
+select:
+  - platform: template
+    name: "Backlight Approach Glow Colour"
+    id: approach_glow_colour
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "White (W)"
+    options: !include backlight_colours.yaml
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 21}
+
+number:
+  - platform: template
+    name: "Backlight Approach Glow Brightness"
+    id: approach_glow_brightness
+    entity_category: ${settings_category}
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 30
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    mode: slider
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 22}
+  - platform: template
+    name: "Backlight Fade Time"
+    id: backlight_fade_time
+    entity_category: ${settings_category}
+    min_value: 0.1
+    max_value: 5
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "s"
+    optimistic: true
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 41}
+  # How long the switch stays awake after nobody is close (or after the last
+  # touch).
+  - platform: template
+    name: "Backlight Hold"
+    id: backlight_hold
+    entity_category: ${settings_category}
+    min_value: 1
+    max_value: 600
+    step: 1
+    initial_value: 10
+    unit_of_measurement: "s"
+    optimistic: true
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 30}

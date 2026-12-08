@@ -1,0 +1,26 @@
+substitutions:
+  interrupt_pin: GPIO1
+
+esphome:
+  name: test-cy8cmbr3xxx
+
+esp32:
+  variant: esp32c6
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [cy8cmbr3xxx]
+
+logger:
+
+i2c:
+  id: i2c_bus
+  sda: GPIO11
+  scl: GPIO10
+
+packages:
+  common: !include common.yaml

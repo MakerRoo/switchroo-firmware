@@ -1,0 +1,77 @@
+# The radar as a wake source for backlight_modes.yaml: Approach is on while
+# the radar sees someone within Approach Distance of the switch. Needs
+# radar.yaml and backlight_modes.yaml.
+#
+# The LD2410B measures distance in gates: 0.75 m out of the box, or 0.2 m
+# (Radar Distance Resolution). At 0.75 m it can't tell a hand at 10 cm from
+# one at 30 cm: nothing reads under about 30 cm. At 0.2 m it reads closer,
+# but its whole range shrinks to about 1.8 m, Presence included. Approach
+# Distance's minimum follows the resolution (30 cm, or 10 cm at 0.2 m), so
+# it can't be set to a distance the radar never reports.
+#
+# Approach uses only live readings: a target the radar reports in this frame,
+# with energy above zero. Presence itself is held on for Radar Timeout after
+# someone leaves; Approach isn't, so a long Radar Timeout (for Presence
+# Relay) doesn't keep the backlights awake. Approach Hold does that instead.
+
+substitutions:
+  settings_category: config
+
+binary_sensor:
+  - platform: template
+    name: "Approach"
+    id: approach
+    web_server: {sorting_group_id: radar_group}
+    device_class: occupancy
+    icon: mdi:hand-wave-outline
+    lambda: |-
+      const float limit = id(approach_distance).state;
+      // A zero distance or energy means no reading, not "touching".
+      auto close = [&](bool seen, float cm, float energy) {
+        return seen && cm > 0.0f && cm <= limit && energy > 0.0f;
+      };
+      return close(id(radar_moving).state, id(radar_moving_distance).get_raw_state(),
+                   id(radar_moving_energy).get_raw_state()) ||
+             close(id(radar_still).state, id(radar_still_distance).get_raw_state(),
+                   id(radar_still_energy).get_raw_state());
+    filters:
+      # The radar misses the odd frame; don't flicker Approach in Home
+      # Assistant for that. Approach Hold covers the backlights.
+      - delayed_off: 1s
+    on_state:
+      - lambda: 'id(approach_near) = x;'
+
+number:
+  - platform: template
+    name: "Approach Distance"
+    id: approach_distance
+    entity_category: ${settings_category}
+    min_value: 10
+    max_value: 300
+    step: 5
+    initial_value: 30
+    unit_of_measurement: "cm"
+    optimistic: true
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 31}
+
+interval:
+  # Approach Distance's minimum, from the radar's resolution: at 0.75 m gates
+  # nothing reads under ~30 cm, so a lower setting would never trigger.
+  # Home Assistant reads the limits when it connects, so it shows a new
+  # minimum after a reconnect; the value is raised to it straight away.
+  - interval: 2s
+    then:
+      - lambda: |-
+          if (!id(radar_distance_resolution).has_state())
+            return;
+          const float min = id(radar_distance_resolution).current_option() == "0.2m" ? 10.0f : 30.0f;
+          auto &traits = id(approach_distance).traits;
+          if (traits.get_min_value() != min)
+            traits.set_min_value(min);
+          if (id(approach_distance).has_state() && id(approach_distance).state < min) {
+            auto call = id(approach_distance).make_call();
+            call.set_value(min);
+            call.perform();
+          }

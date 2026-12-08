@@ -1,0 +1,42 @@
+# Factory firmware for the v0.6.0 board, no radar. The radar image is
+# switchroo-v0-6-0-mw.yaml. Built to the Made for ESPHome rules: no secrets,
+# no passwords, Wi-Fi set by Improv or the setup hotspot, updates from the
+# board's manifest, and "Take control" in the ESPHome Device Builder
+# (dashboard_import, below).
+#
+# v0.6.0 is pre-production hardware, lent to reviewers. Its source is here
+# because its firmware is built from ESPHome (GPLv3); it isn't a board you
+# can buy, and later boards get their own files in boards/.
+#
+# Not here: a hand wave. Neither the board's edge loop nor its
+# time-of-flight sensor could sense a hand through the plate, so the loop's
+# proximity sensor stays internal and unused and the ToF stays in standby.
+# The radar image wakes the backlights as you walk up instead.
+
+substitutions:
+  # The firmware release, stamped into project.version.
+  firmware_version: "0.1.0-rc3"
+
+esphome:
+  # One build folder per image: both are named switchroo (switchroo-XXXXXX
+  # on the device), so they'd share ESPHome's default folder.
+  # Relative to the .esphome folder.
+  build_path: build/switchroo-v0-6-0${image_suffix}
+
+packages:
+  board: !include board_v0_6_0.yaml
+  core: !include ../../packages/core.yaml
+  provisioning: !include ../../packages/provisioning.yaml
+  updates: !include ../../packages/updates.yaml
+  switch: !include ../../packages/switch.yaml
+  press_sound: !include ../../packages/press_sound.yaml
+  haptics: !include ../../packages/haptics.yaml
+  backlight_modes: !include ../../packages/backlight_modes.yaml
+  alerts: !include ../../packages/alerts.yaml
+  branding: !include ../../packages/branding.yaml
+
+# "Take control" in the ESPHome Device Builder: it adopts this switch with a
+# config that imports this file from the public repo, at the tag this
+# firmware was built from (each image its own file, by image_suffix).
+dashboard_import:
+  package_import_url: github://MakerRoo/switchroo-firmware/review/v0.6.0/switchroo-v0-6-0${image_suffix}.yaml@v${firmware_version}

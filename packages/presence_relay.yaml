@@ -1,0 +1,92 @@
+# Presence Drives Relay N: relays that turn on when the radar sees someone
+# and off when Presence clears. All off out of the box; any number can be on.
+# Needs radar.yaml and switch.yaml.
+#
+# Presence clears Radar Timeout after the radar last sees anyone (the radar
+# holds it, 5 s by default, up to 65535 s), so Radar Timeout is this
+# feature's off delay. The relays then wait another 5 s, which also stops
+# them chattering if Radar Timeout is set to 0.
+#
+# Turning a Presence Drives Relay N on puts its relay where Presence is
+# straight away. After that it acts on changes only: switch the relay by hand
+# or from Home Assistant and it stays that way until Presence next changes.
+# Turning the setting off leaves the relay as it is.
+
+binary_sensor:
+  # Presence, held 5 s longer: what the relays follow.
+  - platform: template
+    id: presence_relay_trigger
+    internal: true
+    lambda: 'return id(radar_presence).state;'
+    filters:
+      - delayed_off: 5s
+    on_state:
+      - script.execute:
+          id: presence_relay_apply
+          only: 0
+
+script:
+  # Puts the following relays where Presence is: relay `only`, or every
+  # relay whose Presence Drives Relay N is on when only is 0.
+  - id: presence_relay_apply
+    mode: queued
+    parameters:
+      only: int
+    then:
+      - lambda: |-
+          // Not before boot ends (settings restoring) or before the radar
+          // has reported: an unknown Presence would turn relays off.
+          if (!id(boot_done) || !id(presence_relay_trigger).has_state())
+            return;
+          const bool seen = id(presence_relay_trigger).state;
+          switch_::Switch *follow[] = {id(presence_drives_relay_1), id(presence_drives_relay_2),
+                                       id(presence_drives_relay_3), id(presence_drives_relay_4)};
+          switch_::Switch *relays[] = {id(relay_1), id(relay_2), id(relay_3), id(relay_4)};
+          for (int n = 1; n <= 4; n++) {
+            if ((only != 0 && only != n) || !follow[n - 1]->state || relays[n - 1]->state == seen)
+              continue;
+            ESP_LOGI("presence_relay", "Presence %s: relay %d %s", seen ? "seen" : "cleared", n, seen ? "on" : "off");
+            seen ? relays[n - 1]->turn_on() : relays[n - 1]->turn_off();
+          }
+
+switch:
+  - platform: template
+    name: "Presence Drives Relay 1"
+    id: presence_drives_relay_1
+    entity_category: config
+    icon: mdi:motion-sensor
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: radar_group, sorting_weight: -4}
+    on_turn_on:
+      - script.execute: {id: presence_relay_apply, only: 1}
+  - platform: template
+    name: "Presence Drives Relay 2"
+    id: presence_drives_relay_2
+    entity_category: config
+    icon: mdi:motion-sensor
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: radar_group, sorting_weight: -3}
+    on_turn_on:
+      - script.execute: {id: presence_relay_apply, only: 2}
+  - platform: template
+    name: "Presence Drives Relay 3"
+    id: presence_drives_relay_3
+    entity_category: config
+    icon: mdi:motion-sensor
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: radar_group, sorting_weight: -2}
+    on_turn_on:
+      - script.execute: {id: presence_relay_apply, only: 3}
+  - platform: template
+    name: "Presence Drives Relay 4"
+    id: presence_drives_relay_4
+    entity_category: config
+    icon: mdi:motion-sensor
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: radar_group, sorting_weight: -1}
+    on_turn_on:
+      - script.execute: {id: presence_relay_apply, only: 4}

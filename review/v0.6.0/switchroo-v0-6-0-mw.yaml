@@ -1,0 +1,22 @@
+# Factory firmware for the v0.6.0 board with the LD2410B radar (MW): the
+# no-radar image plus the radar packages. Its own manifest (image_suffix), so
+# a unit never swaps variant by updating.
+
+substitutions:
+  image_suffix: "-mw"
+
+packages:
+  base: !include switchroo-v0-6-0.yaml
+  radar: !include ../../packages/radar.yaml
+  radar_approach: !include ../../packages/radar_approach.yaml
+  presence_relay: !include ../../packages/presence_relay.yaml
+
+switch:
+  # With the radar: the "on" buttons light as you walk up and go dark when
+  # you leave (Night Mode), and the "off" ones glow dimly meanwhile (Approach
+  # Glow). Without the radar only a touch would wake them, so the no-radar
+  # image leaves both off.
+  - id: !extend night_mode
+    restore_mode: RESTORE_DEFAULT_ON
+  - id: !extend approach_glow
+    restore_mode: RESTORE_DEFAULT_ON

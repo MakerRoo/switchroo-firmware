@@ -1,0 +1,121 @@
+# Alerts: play a tune on the buzzer, or a haptic effect, on demand, for a
+# doorbell or a Home Assistant notification. Needs a board file (for the
+# buzzer) and haptics.yaml (for the haptic driver).
+#
+# From the dashboard: pick Alert Tune and press Alert Tune Play, or pick
+# Alert Haptic and press Alert Haptic Play. The names share a prefix so they
+# sort together in Home Assistant. From an automation, call
+# the actions instead (esphome.<device>_play_tune and friends), which take
+# the tune or effect directly:
+#   play_tune     tune: a name from alert_tunes.yaml, e.g. "Doorbell"
+#   play_rtttl    melody: any RTTTL string
+#   play_haptic   effect: a DRV2605L effect number, 1-123
+#   stop_tune
+# Buzzer Volume applies; Button Sounds doesn't, so alerts play even when
+# presses are silent.
+
+web_server:
+  sorting_groups:
+    - id: alerts_group
+      name: "Alerts"
+      sorting_weight: 40
+
+api:
+  actions:
+    - action: play_tune
+      variables:
+        tune: string
+      then:
+        - script.execute:
+            id: play_alert_tune
+            tune: !lambda 'return tune;'
+    - action: play_rtttl
+      variables:
+        melody: string
+      then:
+        - rtttl.play:
+            id: buzzer
+            rtttl: !lambda 'return melody;'
+    - action: play_haptic
+      variables:
+        effect: int
+      then:
+        - drv2605.play_effect:
+            id: haptic
+            effect: !lambda 'return (uint8_t) std::clamp((int) effect, 1, 123);'
+    - action: stop_tune
+      then:
+        - rtttl.stop:
+            id: buzzer
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # Catch a tune name with no RTTTL in switchroo::TUNES (a typo in
+        # either list).
+        - lambda: |-
+            for (size_t i = 0; i < id(alert_tune).size(); i++)
+              if (switchroo::tune_rtttl(id(alert_tune).option_at(i)) == nullptr)
+                ESP_LOGW("alerts", "Alert tune '%s' has no RTTTL in switchroo::TUNES", id(alert_tune).option_at(i));
+
+script:
+  - id: play_alert_tune
+    parameters:
+      tune: string
+    then:
+      - lambda: |-
+          const char *rtttl = switchroo::tune_rtttl(tune);
+          if (rtttl == nullptr) {
+            ESP_LOGW("alerts", "No tune called '%s'", tune.c_str());
+            return;
+          }
+          id(buzzer).play(rtttl);
+
+select:
+  - platform: template
+    name: "Alert Tune"
+    id: alert_tune
+    icon: mdi:bell-ring-outline
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 1}
+    optimistic: true
+    restore_value: true
+    initial_option: "Doorbell"
+    options: !include alert_tunes.yaml
+  - platform: template
+    name: "Alert Haptic"
+    id: alert_haptic_effect
+    icon: mdi:vibrate
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 10}
+    optimistic: true
+    restore_value: true
+    initial_option: "016 - 1000 ms Alert 100%"
+    options: !include haptic_effects.yaml
+
+button:
+  - platform: template
+    name: "Alert Tune Play"
+    id: play_alert_tune_button
+    icon: mdi:play
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 2}
+    on_press:
+      - script.execute:
+          id: play_alert_tune
+          tune: !lambda 'return id(alert_tune).current_option().str();'
+  - platform: template
+    name: "Alert Tune Stop"
+    id: stop_alert_tune_button
+    icon: mdi:stop
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 3}
+    on_press:
+      - rtttl.stop:
+          id: buzzer
+  - platform: template
+    name: "Alert Haptic Play"
+    id: play_alert_haptic_button
+    icon: mdi:play
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 11}
+    on_press:
+      - drv2605.play_effect:
+          id: haptic
+          effect: !lambda 'return (uint8_t) atoi(id(alert_haptic_effect).current_option().c_str());'

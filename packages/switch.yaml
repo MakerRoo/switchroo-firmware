@@ -1,0 +1,341 @@
+# The SwitchRoo itself: three touch buttons, each driving its relay and
+# lighting its backlight, plus Relay 4 and the backlight colour. Needs a board
+# file (boards/README.md) for the hardware ids. The status LED isn't an
+# entity: its red is ESPHome's status LED and its blue shows Wi-Fi setup.
+#
+# Every button can be switched off (Button N Enabled) or unbound from its
+# relay (Button N Drives Relay N). A bound button toggles its relay, and its
+# backlight follows the relay, whoever switches it. An unbound button toggles
+# only its backlight, which Home Assistant can watch. A disabled button does
+# nothing and its backlight stays dark.
+#
+# Other packages react to presses through two scripts, on_button_press (n,
+# now_on) and on_button_release (n): add actions to them with
+# `- id: !extend on_button_press`. press_sound.yaml and haptics.yaml do.
+
+substitutions:
+  settings_category: config
+  # Where the switchroo component comes from. ESPHome looks for this path
+  # beside the top-level config first, then beside this file, so the default
+  # finds public/components both in this repo and in a github:// package
+  # (the whole repo is fetched). A config elsewhere can point it at its own
+  # copy.
+  switchroo_components: ../components
+
+external_components:
+  - source: ${switchroo_components}
+    components: [switchroo]
+
+# Named colours, tunes and LED effects for lambdas (switchroo::...).
+switchroo:
+
+# Groups on the device's own web page. Other packages add theirs.
+web_server:
+  sorting_groups:
+    - id: backlights_group
+      name: "Backlights"
+      sorting_weight: 10
+
+esphome:
+  # A list, not a single automation, so other packages' on_boot entries add
+  # to it instead of replacing it.
+  on_boot:
+    # -100 runs after every component's setup, so the LED strip buffer
+    # exists. Backlight changes wait for this (boot_done): touching the strip
+    # before then crashes.
+    - priority: -100
+      then:
+        - globals.set:
+            id: boot_done
+            value: 'true'
+        - script.execute: apply_backlight_colour
+        - script.execute: sync_backlights
+
+globals:
+  - id: boot_done
+    type: bool
+    initial_value: 'false'
+
+script:
+  # Hooks for other packages: n is the button (1-3), now_on whether its relay
+  # (or, unbound, its backlight) is on after the press. Only enabled buttons
+  # call them.
+  - id: on_button_press
+    mode: queued
+    parameters:
+      n: int
+      now_on: bool
+    then:
+      - logger.log:
+          level: VERBOSE
+          format: "Button %d pressed, now %s"
+          args: ['n', 'now_on ? "on" : "off"']
+  - id: on_button_release
+    mode: queued
+    parameters:
+      n: int
+    then:
+      - logger.log:
+          level: VERBOSE
+          format: "Button %d released"
+          args: ['n']
+
+  # What each button does. Separate scripts, so a test or a Home Assistant
+  # action can press a button without a finger.
+  - id: button_1_pressed
+    then:
+      - if:
+          condition:
+            switch.is_on: button_1_enabled
+          then:
+            - if:
+                condition:
+                  switch.is_on: button_1_drives_relay
+                then:
+                  - switch.toggle: relay_1
+                else:
+                  - light.toggle: button_1_led
+            - script.execute:
+                id: on_button_press
+                n: 1
+                now_on: !lambda 'return id(button_1_drives_relay).state ? id(relay_1).state : id(button_1_led).remote_values.is_on();'
+  - id: button_1_released
+    then:
+      - if:
+          condition:
+            switch.is_on: button_1_enabled
+          then:
+            - script.execute:
+                id: on_button_release
+                n: 1
+  - id: button_2_pressed
+    then:
+      - if:
+          condition:
+            switch.is_on: button_2_enabled
+          then:
+            - if:
+                condition:
+                  switch.is_on: button_2_drives_relay
+                then:
+                  - switch.toggle: relay_2
+                else:
+                  - light.toggle: button_2_led
+            - script.execute:
+                id: on_button_press
+                n: 2
+                now_on: !lambda 'return id(button_2_drives_relay).state ? id(relay_2).state : id(button_2_led).remote_values.is_on();'
+  - id: button_2_released
+    then:
+      - if:
+          condition:
+            switch.is_on: button_2_enabled
+          then:
+            - script.execute:
+                id: on_button_release
+                n: 2
+  - id: button_3_pressed
+    then:
+      - if:
+          condition:
+            switch.is_on: button_3_enabled
+          then:
+            - if:
+                condition:
+                  switch.is_on: button_3_drives_relay
+                then:
+                  - switch.toggle: relay_3
+                else:
+                  - light.toggle: button_3_led
+            - script.execute:
+                id: on_button_press
+                n: 3
+                now_on: !lambda 'return id(button_3_drives_relay).state ? id(relay_3).state : id(button_3_led).remote_values.is_on();'
+  - id: button_3_released
+    then:
+      - if:
+          condition:
+            switch.is_on: button_3_enabled
+          then:
+            - script.execute:
+                id: on_button_release
+                n: 3
+
+  # Puts each backlight where its button says: off when disabled, the relay's
+  # state when bound, untouched when unbound.
+  - id: sync_backlights
+    then:
+      - lambda: |-
+          if (!id(boot_done))
+            return;
+          struct Button {
+            switch_::Switch *enabled, *bound, *relay;
+            light::LightState *led;
+          };
+          const Button buttons[] = {
+            {id(button_1_enabled), id(button_1_drives_relay), id(relay_1), id(button_1_led)},
+            {id(button_2_enabled), id(button_2_drives_relay), id(relay_2), id(button_2_led)},
+            {id(button_3_enabled), id(button_3_drives_relay), id(relay_3), id(button_3_led)},
+          };
+          for (const auto &b : buttons) {
+            bool want;
+            if (!b.enabled->state)
+              want = false;
+            else if (b.bound->state)
+              want = b.relay->state;
+            else
+              continue;
+            if (b.led->remote_values.is_on() != want)
+              (want ? b.led->turn_on() : b.led->turn_off()).perform();
+          }
+
+  # Sets every backlight to the Backlight Colour, keeping their on/off state.
+  # A config with more backlights adds them with !extend.
+  - id: apply_backlight_colour
+    then:
+      - lambda: |-
+          if (!id(boot_done))
+            return;
+          const std::string name = id(backlight_colour).current_option().str();
+          switchroo::apply_named_colour(id(button_1_led), name);
+          switchroo::apply_named_colour(id(button_2_led), name);
+          switchroo::apply_named_colour(id(button_3_led), name);
+
+binary_sensor:
+  - id: !extend touch_1
+    name: "Button 1"
+    internal: false
+    on_press:
+      - script.execute: button_1_pressed
+    on_release:
+      - script.execute: button_1_released
+  - id: !extend touch_2
+    name: "Button 2"
+    internal: false
+    on_press:
+      - script.execute: button_2_pressed
+    on_release:
+      - script.execute: button_2_released
+  - id: !extend touch_3
+    name: "Button 3"
+    internal: false
+    on_press:
+      - script.execute: button_3_pressed
+    on_release:
+      - script.execute: button_3_released
+
+switch:
+  - id: !extend relay_1
+    name: "Relay 1"
+    internal: false
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  - id: !extend relay_2
+    name: "Relay 2"
+    internal: false
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  - id: !extend relay_3
+    name: "Relay 3"
+    internal: false
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  # Exposed but not bound to a button, and off at boot.
+  - id: !extend relay_4
+    name: "Relay 4"
+    internal: false
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: "Button 1 Enabled"
+    id: button_1_enabled
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  - platform: template
+    name: "Button 1 Drives Relay 1"
+    id: button_1_drives_relay
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+  - platform: template
+    name: "Button 2 Enabled"
+    id: button_2_enabled
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  - platform: template
+    name: "Button 2 Drives Relay 2"
+    id: button_2_drives_relay
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+  - platform: template
+    name: "Button 3 Enabled"
+    id: button_3_enabled
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+    on_turn_off:
+      - script.execute: sync_backlights
+  - platform: template
+    name: "Button 3 Drives Relay 3"
+    id: button_3_drives_relay
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - script.execute: sync_backlights
+
+light:
+  - id: !extend button_1_led
+    name: "Button 1 Backlight"
+    internal: false
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 1}
+  - id: !extend button_2_led
+    name: "Button 2 Backlight"
+    internal: false
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 2}
+  - id: !extend button_3_led
+    name: "Button 3 Backlight"
+    internal: false
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 3}
+
+select:
+  # Sets every button's backlight colour at once. Each backlight also has its
+  # own colour picker; this just drives them together.
+  - platform: template
+    name: "Backlight Colour"
+    id: backlight_colour
+    entity_category: ${settings_category}
+    optimistic: true
+    restore_value: true
+    initial_option: "White (W)"
+    options: !include backlight_colours.yaml
+    web_server: {sorting_group_id: backlights_group, sorting_weight: 5}
+    on_value:
+      # apply_backlight_colour waits for boot_done: this select restores
+      # before the LED strip exists, and on_boot applies it then.
+      - script.execute: apply_backlight_colour

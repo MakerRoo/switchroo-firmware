@@ -1,0 +1,26 @@
+# SwitchRoo firmware licence
+
+Copyright (c) 2026 MakerRoo Pty Ltd
+
+This repository uses ESPHome's own split of two licences, so that its
+components can go upstream to ESPHome unchanged and a config snippet copied
+from it asks nothing of you but the notice.
+
+| What | Licence |
+|---|---|
+| C++ (`.c`, `.cpp`, `.h`, `.hpp`, `.tcc`, `.ino`) | GNU General Public License v3: [LICENSE-GPLv3](LICENSE-GPLv3) |
+| Everything else: YAML (boards, packages, review and factory configs), Python, JavaScript, docs | MIT: [LICENSE-MIT](LICENSE-MIT) |
+| `components/vl53l4cd/`, the parts ported from STMicroelectronics' VL53L4CD Ultra Lite Driver | BSD-3-Clause, under ST's copyright: [components/vl53l4cd/LICENSE.txt](components/vl53l4cd/LICENSE.txt) |
+
+The firmware images built from this repository link ESPHome, whose C++ is
+GPLv3. This repository at a release tag, together with ESPHome's own source
+at the version that release names, is the corresponding source for that
+release's images.
+
+## Names and logos are not licensed
+
+The names **SwitchRoo** and **MakerRoo**, and the MakerRoo logo (in
+`packages/branding.js`), are MakerRoo Pty Ltd's. Neither licence above grants
+any right to use them. A fork or modified firmware may say it is "based on
+SwitchRoo firmware", but must not call itself SwitchRoo or MakerRoo, or use
+the logo. Leave out `packages/branding.yaml` for ESPHome's plain web page.

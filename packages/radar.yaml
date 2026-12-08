@@ -1,0 +1,198 @@
+# The HLK-LD2410B mmWave radar: presence, distances and energies, its
+# settings, and its Bluetooth (off unless you turn it on). Only the radar
+# (MW) image loads this file, so a unit without the radar has no radar
+# entities at all. Needs a board file (for radar_uart and pin_mmwave_binary).
+
+substitutions:
+  settings_category: config
+
+web_server:
+  sorting_groups:
+    - id: radar_group
+      name: "Radar"
+      sorting_weight: 50
+
+ld2410:
+  id: radar
+  uart_id: radar_uart
+
+esphome:
+  # A list, so it adds to other packages' on_boot entries.
+  on_boot:
+    - priority: -100
+      then:
+        # The LD2410 boots ~0.6 s slower than the ESP32 from cold, so the
+        # ld2410 component's own setup query goes unanswered and the firmware
+        # version, MAC and gate settings stay unknown. Ask again once it's up,
+        # then put its Bluetooth where Radar Bluetooth says.
+        - delay: 5s
+        - button.press: radar_query_params
+        - delay: 2s
+        - script.execute: radar_bluetooth_apply
+
+script:
+  # Sends Radar Bluetooth to the radar if the radar reports otherwise. The
+  # radar stores it and restarts to take it, so presence blips for ~2 s.
+  # Until the radar has answered a query, the boot entry above does this.
+  - id: radar_bluetooth_apply
+    then:
+      - lambda: |-
+          if (!id(radar_max_move_gate).has_state())
+            return;
+          const bool want = id(radar_bluetooth).state;
+          if (id(radar_bluetooth_actual).state == want)
+            return;
+          ESP_LOGI("radar", "Turning the radar's Bluetooth %s", want ? "on" : "off");
+          id(radar).set_bluetooth(want);
+
+binary_sensor:
+  - platform: ld2410
+    has_target:
+      name: "Presence"
+      id: radar_presence
+      web_server: {sorting_group_id: radar_group}
+    has_moving_target:
+      name: "Moving Target"
+      id: radar_moving
+      web_server: {sorting_group_id: radar_group}
+    has_still_target:
+      name: "Still Target"
+      id: radar_still
+      web_server: {sorting_group_id: radar_group}
+    out_pin_presence_status:
+      name: "Radar Out Pin Presence"
+      id: radar_out_pin_presence
+      web_server: {sorting_group_id: radar_group}
+  # The radar's OUT pin, read directly.
+  - platform: gpio
+    name: "Radar Out Pin"
+    id: radar_out
+    web_server: {sorting_group_id: radar_group}
+    device_class: presence
+    pin:
+      number: ${pin_mmwave_binary}
+      # Pulled down, so it reads low if the radar is unplugged. Floating, it
+      # reads high and reports presence at boot.
+      mode:
+        input: true
+        pulldown: true
+
+sensor:
+  - platform: ld2410
+    light:
+      name: "Radar Light"
+      id: radar_light
+      web_server: {sorting_group_id: radar_group}
+    moving_distance:
+      name: "Moving Distance"
+      id: radar_moving_distance
+      web_server: {sorting_group_id: radar_group}
+    still_distance:
+      name: "Still Distance"
+      id: radar_still_distance
+      web_server: {sorting_group_id: radar_group}
+    moving_energy:
+      name: "Moving Energy"
+      id: radar_moving_energy
+      web_server: {sorting_group_id: radar_group}
+    still_energy:
+      name: "Still Energy"
+      id: radar_still_energy
+      web_server: {sorting_group_id: radar_group}
+    detection_distance:
+      name: "Detection Distance"
+      id: radar_detection_distance
+      web_server: {sorting_group_id: radar_group}
+
+text_sensor:
+  - platform: ld2410
+    version:
+      name: "Radar Firmware Version"
+      id: radar_firmware_version
+      web_server: {sorting_group_id: radar_group}
+    mac_address:
+      name: "Radar MAC Address"
+      id: radar_mac_address
+      web_server: {sorting_group_id: radar_group}
+
+select:
+  - platform: ld2410
+    distance_resolution:
+      name: "Radar Distance Resolution"
+      id: radar_distance_resolution
+      web_server: {sorting_group_id: radar_group}
+    baud_rate:
+      name: "Radar Baud Rate"
+      id: radar_baud_rate
+      web_server: {sorting_group_id: radar_group}
+    light_function:
+      name: "Radar Light Function"
+      id: radar_light_function
+      web_server: {sorting_group_id: radar_group}
+    out_pin_level:
+      name: "Radar Out Pin Level"
+      id: radar_out_pin_level
+      web_server: {sorting_group_id: radar_group}
+
+number:
+  - platform: ld2410
+    timeout:
+      name: "Radar Timeout"
+      id: radar_timeout
+      web_server: {sorting_group_id: radar_group}
+    light_threshold:
+      name: "Radar Light Threshold"
+      id: radar_light_threshold
+      web_server: {sorting_group_id: radar_group}
+    max_move_distance_gate:
+      name: "Radar Max Move Distance Gate"
+      id: radar_max_move_gate
+      web_server: {sorting_group_id: radar_group}
+    max_still_distance_gate:
+      name: "Radar Max Still Distance Gate"
+      id: radar_max_still_gate
+      web_server: {sorting_group_id: radar_group}
+
+switch:
+  # What the radar's Bluetooth is actually doing, read back from the radar.
+  # Internal: Radar Bluetooth below is the setting.
+  - platform: ld2410
+    bluetooth:
+      name: "Radar Bluetooth Actual"
+      id: radar_bluetooth_actual
+      web_server: {sorting_group_id: radar_group}
+      internal: true
+    engineering_mode:
+      name: "Radar Engineering Mode"
+      id: radar_engineering_mode
+      web_server: {sorting_group_id: radar_group}
+  # The setting, off by default. The LD2410B ships with Bluetooth on, and
+  # anyone within ~4 m with the HLKRadarTool app can change its settings. The
+  # ESP sends this whenever it changes, and again at every boot.
+  - platform: template
+    name: "Radar Bluetooth"
+    id: radar_bluetooth
+    web_server: {sorting_group_id: radar_group}
+    entity_category: ${settings_category}
+    icon: mdi:bluetooth
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - script.execute: radar_bluetooth_apply
+    on_turn_off:
+      - script.execute: radar_bluetooth_apply
+
+button:
+  - platform: ld2410
+    factory_reset:
+      name: "Radar Factory Reset"
+      id: radar_factory_reset
+      web_server: {sorting_group_id: radar_group}
+    restart:
+      name: "Radar Restart"
+      id: radar_restart
+      web_server: {sorting_group_id: radar_group}
+    query_params:
+      name: "Radar Query Params"
+      id: radar_query_params
+      web_server: {sorting_group_id: radar_group}

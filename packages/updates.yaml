@@ -1,0 +1,47 @@
+# Firmware updates: the Firmware entity, which checks this board's manifest
+# at firmware.makerroo.com.au once a day and offers a newer release in Home
+# Assistant and on the web page. It never installs anything by itself.
+#
+# The manifest URL is permanent once a unit ships: it's compiled into every
+# unit. It comes from the board file's board_slug plus image_suffix ("-mw" for
+# the radar image), so each image only ever updates to its own builds.
+#
+# After you take control, your own builds replace ours: remove this entity
+# (`update: !remove [firmware_update]`) if you don't want to be offered ours.
+
+substitutions:
+  image_suffix: ""
+  update_manifest_url: https://firmware.makerroo.com.au/switch/${board_slug}${image_suffix}/manifest.json
+
+http_request:
+  id: http_client
+  timeout: 10s
+
+ota:
+  - platform: http_request
+    id: ota_http_request
+
+update:
+  - platform: http_request
+    name: "Firmware"
+    id: firmware_update
+    source: ${update_manifest_url}
+    update_interval: 24h
+
+# A failed check (no internet, or the firmware site down) marks the update
+# component as in error, which would blink the status LED red until the next
+# good check, up to a day later. The status LED is for faults on the switch
+# itself, so drop that flag: the failure is still in the log.
+#
+# A config that drops the update entity drops this with it:
+#   update:
+#     - id: !remove firmware_update
+#   interval:
+#     - id: !remove firmware_update_quiet
+interval:
+  - id: firmware_update_quiet
+    interval: 5s
+    then:
+      - lambda: |-
+          if (id(firmware_update)->status_has_error())
+            id(firmware_update)->status_clear_error();

@@ -1,0 +1,17 @@
+# MakerRoo branding on the switch's own web page: a header bar with the logo
+# and links to the docs (branding.js, which ESPHome finds beside this file).
+# Home Assistant's "Visit" link on the device page opens that page.
+#
+# local: false is what makes it work. A config with no Wi-Fi network (the
+# factory firmware: Wi-Fi is set by Improv or the setup hotspot) would
+# otherwise embed ESPHome's page, about 78 KB of flash, and that page never
+# loads js_include. With it, the page loads ESPHome's interface from the
+# internet, as any ESPHome device with Wi-Fi in its config does, so the
+# browser needs internet access to show it. The setup hotspot is
+# captive_portal's own page and isn't affected.
+#
+# Leave this package out for ESPHome's plain page, embedded.
+
+web_server:
+  local: false
+  js_include: branding.js

@@ -1,0 +1,4 @@
+# ESPHome build cache and local secrets
+.esphome/
+secrets.yaml
+__pycache__/

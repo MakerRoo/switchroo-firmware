@@ -1,0 +1,20 @@
+# Tune names for the Alert Tune select, as a select options list. Each name
+# must be in switchroo::TUNES (components/switchroo), which holds the RTTTL;
+# alerts.yaml warns at boot about any that isn't. Keep Doorbell first: a
+# select restores its choice by position.
+# Used with: options: !include alert_tunes.yaml
+- "Doorbell"
+- "Doorbell Twice"
+- "Three-Tone Chime"
+- "Four-Tone Chime"
+- "Westminster Chimes"
+- "Knock"
+- "Confirm"
+- "Error"
+- "Alert"
+- "Power Up"
+- "Power Down"
+- "Fanfare"
+- "Ode to Joy"
+- "Für Elise"
+- "Scale (high)"

@@ -1,0 +1,401 @@
+# v0.6.0 board: pin map, chip, console, I2C bus, the relay buffer enable and
+# the buzzer driver. Implements the board contract in boards/README.md: the
+# ids every package and config uses, so nothing outside this file names a
+# pin. Checked against the board's v0.6.0 KiCad netlist (U4) on 2026-12-07;
+# every row matches.
+#
+# v0.6.0 is pre-production hardware (the review units), so this file sits in
+# review/v0.6.0/ rather than boards/.
+#
+# The buzzer driver is the same as v0.5.0's (same MLT-8530 on GPIO12, R21
+# 10 ohm). It gives the rest of the config one interface on every board spin:
+#   output buzzer_out, rtttl buzzer
+#   script buzzer_click                         one click
+#   script buzzer_edge_down / buzzer_edge_up    the two halves of Click Down/Up
+#   script play_button_tone (tone_sel, rising)  a button's rising/falling tone
+#   number buzzer_volume, plus this part's click setting
+#
+# I2C bus (bus_a): VL53L4CD U8 at 0x29, CY8CMBR3116 U3 at 0x37, DRV2605L U5 at
+# 0x5A. The CY8CMBR3116 NACKs the first transaction after it sleeps, so the
+# boot scan can miss 0x37; retry before calling it absent.
+
+substitutions:
+  # Entity category for the settings entities in these shared packages. The
+  # test firmware sets it to "" to leave them uncategorised.
+  settings_category: config
+  # Identity and counts (board contract, boards/README.md).
+  board_id: SR-PCB-D123-MW
+  board_version: v0.6.0
+  board_slug: sr-v0-6-0
+  num_buttons: "3"
+  num_backlights: "3"
+
+  # ─── Pin Map: v0.6.0 ─────────────────────────────────────────────
+  # GPIO  │ Function                 │ KiCad Net          │ Dir
+  # v0.6.0: the relay lines are swapped in pairs against v0.5.0, and all four
+  # go through the U9 buffer, whose /OE is RELAY_OE (below).
+  pin_relay_1:       GPIO19   # Relay 1          │ Relay 1      │ OUT  (module pin 17)
+  pin_relay_2:       GPIO18   # Relay 2          │ Relay 2      │ OUT  (module pin 16)
+  # Relays 3 and 4 are crossed at the header: the base's third relay is on
+  # header pin 8 (net "Relay 4 OUT"), not pin 7. Every board since v0.3.0
+  # labels pin 7 Relay 3. Found on the bench 2026-12-08 (relay 4 switched the
+  # base's third light, on a 3-gang base; the smart and touch switches use
+  # the same base), so the firmware swaps them here; v0.7.0 fixes the labels.
+  pin_relay_3:       GPIO20   # Relay 3 (pin 8)  │ Relay 4      │ OUT  (module pin 18)
+  pin_relay_4:       GPIO21   # Relay 4 (pin 7)  │ Relay 3      │ OUT  (module pin 19)
+  # Active low, R27 pull-up: no relay switches until this is driven low. Also
+  # GPIO13's own reset pull-up (USB D+), used on purpose as the fail-safe.
+  pin_relay_oe:      GPIO13   # U9 /OE           │ RELAY_OE     │ OUT  (module pin 14)
+
+  # CY8CMBR3116 U3 GPOs, open drain, active low, with pull-ups. Buttons 1
+  # and 3 swapped against v0.5.0; Touch 4 is gone.
+  pin_button_1:      GPIO0    # Touch 1 (SP1)    │ TOUCH1 (GPO3) │ IN  (module pin 8, R30)
+  pin_button_2:      GPIO7    # Touch 2 (SP2)    │ TOUCH2 (GPO2) │ IN  (module pin 7, R28)
+  pin_button_3:      GPIO6    # Touch 3 (SP3)    │ TOUCH3 (GPO1) │ IN  (module pin 6, R29)
+  pin_touch_int:     GPIO1    # U3 host interrupt │ TOUCH_INT (HI) │ IN (module pin 9, R31)
+
+  pin_led_data:      GPIO2    # SK6812 LED data  │ LED_DATA_3v3 │ OUT  (module pin 27, 5V via U6)
+  pin_status_led_red:    GPIO3   # Status LED    │ STATUS_LED_RED   │ OUT  (module pin 26)
+  pin_status_led_green:  GPIO4   # Status LED    │ STATUS_LED_GREEN │ OUT  (module pin 4)
+  pin_status_led_blue:   GPIO5   # Status LED    │ STATUS_LED_BLUE  │ OUT  (module pin 5)
+
+  # The PCB's mmWaveTx/mmWaveRx labels name the radar's pins, so the ESP's TX
+  # is on mmWaveRx. Same mapping as the working v0.5.0 swap.
+  pin_mmwave_tx:     GPIO15   # ESP TX -> LD2410B RX │ mmWaveRx  │ OUT  (module pin 23)
+  pin_mmwave_rx:     GPIO23   # ESP RX <- LD2410B TX │ mmWaveTx  │ IN   (module pin 21)
+  pin_mmwave_binary: GPIO22   # LD2410B OUT          │ mmWaveOut │ IN   (module pin 20)
+  # GPIO15 is a strapping pin, so ESPHome warns about it. Harmless: datasheet
+  # Table 4-7 only honours the GPIO15 strap when EFUSE_JTAG_SEL_ENABLE is
+  # burnt, and it isn't by default.
+
+  pin_i2c_scl:       GPIO10   # I2C SCL (R18 2k2) │ I2C_SCL     │ OUT  (module pin 11)
+  pin_i2c_sda:       GPIO11   # I2C SDA (R19 2k2) │ I2C_SDA     │ IO   (module pin 12)
+
+  pin_buzzer:        GPIO12   # MLT-8530 buzzer (NPN) │ BUZZER  │ OUT  (module pin 13)
+  # Not in firmware: UART0 console GPIO16/17 (module pins 25/24, TP22/TP24),
+  # BOOT GPIO9 (module pin 15, TP25), GPIO8 strap (module pin 10, R4).
+  # ────────────────────────────────────────────────────────────────
+
+esp32:
+  variant: esp32c6
+  # U4 is the ESP32-C6-WROOM-1-N8 (v0.6.0 BOM): 8 MB.
+  # ESPHome's default is 4 MB, whose 1.8 MB app slots the factory image
+  # (BLE + web server + radar) all but fills. Takes effect on a serial flash
+  # (the partition table); an OTA onto a board flashed with the 4 MB table
+  # still works while the image fits its old slot.
+  flash_size: 8MB
+  # board: esp32-c6-devkitm-1
+  # framework:
+  #   type: esp-idf
+
+# Logs over the same pins you flash with (UART0: GPIO16/17).
+# v0.6.0 flashes over TP20–TP25, in J1's pin order. As on v0.5.0, the power
+# pin is +5V_IN, not +3.3V, so power the board from the adapter's 5V pin when flashing. RX/TX still
+# run straight to the ESP32 with no level shifting, so the adapter's logic must
+# stay 3.3V: on adapters whose 3.3V/5V jumper also sets the I/O level (FT232RL,
+# CH340), leave the jumper on 3.3V and take 5V from the VBUS/5V pin instead.
+# ESP-Prog: set the PROG power jumper (not the JTAG one) to 5V and keep the IO0
+# jumper on. Its jumpers only switch VDD; RX/TX stay 3.3V. The PROG header maps
+# pin for pin to J1 (EN, VDD, TXD, GND, RXD, IO0).
+# hardware_uart must be explicit: ESPHome defaults the C6 logger to
+# USB_SERIAL_JTAG, which is useless here — the board has no USB port, and
+# GPIO12 (USB D-) is the buzzer, so the USB pad is disabled anyway.
+logger:
+  hardware_uart: UART0
+  # RTS drives EN on the programming pads, and esphome leaves RTS asserted when
+  # it opens the port, holding the chip in reset. Deassert so serial logs work.
+  deassert_rts_dtr: true
+
+i2c:
+  id: bus_a
+  scl: ${pin_i2c_scl}
+  sda: ${pin_i2c_sda}
+  scan: true
+  # 400kHz is the DRV2605L max (§6.6), and within the VL53L4CD's and the
+  # CY8CMBR3116's. Pull-ups are 2k2 (R18/R19), mid-range of
+  # TI's recommended 660R-4k7 (§8.5.3.1), so rise time has more margin than the
+  # old 4k7 — drop to 100kHz if the scan is unreliable.
+  frequency: 400kHz
+
+# U3, the CY8CMBR3116 touch chip. Its config lives in its own flash; the
+# component writes this one only when the chip's differs (once per board), then
+# logs "Config matches" on every boot. Wiring (v0.6.0 schematic, D7/D10):
+#   CS0  edge loop (SP_LOOP, R36)   proximity; its GPO0 is unconnected
+#   CS1  SP3 → GPO1 → GPIO6         button 3
+#   CS2  SP2 → GPO2 → GPIO7         button 2
+#   CS3  SP1 → GPO3 → GPIO0         button 1
+#   CS4/5/7 to GND, CS6 to +3.3V    disabled
+# SP3 stays a button (2026-12-07): as a proximity input its GPO would
+# carry proximity, not touch, and button 3 would need I2C. The buttons are read
+# from the GPO pins (touch_N below), so they work without this component.
+# HI moves from pin 9 to pin 23 (SPO0, GPIO1). Pin 9 (SPO1) is disabled: the
+# shield ring is tied to GND (R33), and R32 to pin 9 is DNP.
+external_components:
+  - source: ${switchroo_components}
+    components: [cy8cmbr3xxx]
+
+cy8cmbr3xxx:
+  id: touch_controller
+  i2c_id: bus_a
+  model: "3116"
+  interrupt_pin: ${pin_touch_int}
+  spo0: host_interrupt
+  spo1: disabled
+  channels:
+    # Thresholds are the chip's defaults; not yet tuned for the plate.
+    - channel: 0
+      type: proximity
+    - channel: 1
+    - channel: 2
+    - channel: 3
+
+script:
+  # The "click" is a burst of a few cycles at the MLT-8530's 2700 Hz resonance
+  # (185 us half period), which rings the diaphragm up hard and stops. A long
+  # DC pulse doesn't work on this part: R21 caps the step current at 67 mA, and
+  # the release decays slowly through D9, so it thuds. 0% and 100% duty are
+  # ledc_stop() calls that switch the pin immediately, unlike PWM duty changes,
+  # which wait for the next period. Bypasses rtttl, so Buzzer Volume doesn't
+  # apply. Blocks for at most 8 x 370 us.
+  - id: buzzer_click
+    mode: restart
+    then:
+      - lambda: |-
+          const int cycles = (int) id(buzzer_click_cycles).state;
+          for (int i = 0; i < cycles; i++) {
+            id(buzzer_out).set_level(1.0f);
+            delayMicroseconds(185);
+            id(buzzer_out).set_level(0.0f);
+            delayMicroseconds(185);
+          }
+  # Click Down/Up, with or without a tone: on this part both edges are the
+  # same burst. sound_mode is unused here; the piezo board needs it.
+  - id: buzzer_edge_down
+    parameters:
+      sound_mode: string
+    then:
+      - script.execute: buzzer_click
+  - id: buzzer_edge_up
+    parameters:
+      sound_mode: string
+    then:
+      - script.execute: buzzer_click
+  # Sets the rtttl volume from a 0-100% setting. Buzzer Volume uses it, and so
+  # can any other volume setting (the demo's Tune Volume), so they all map the
+  # same way.
+  #
+  # Duty is the only volume control rtttl has. A square wave's fundamental
+  # goes as sin(pi*duty), peaking at 50%, so invert that to pick the duty for
+  # an amplitude. The range spans 30 dB so each step sounds like the same
+  # change; 0 mutes. Only works for notes near the 2700 Hz resonance: below
+  # it, duty mostly moves energy into the harmonics.
+  - id: buzzer_set_volume
+    parameters:
+      percent: float
+    then:
+      - lambda: |-
+          float gain = 0.0f;
+          if (percent > 0) gain = asinf(powf(10.0f, -1.5f * (1.0f - percent / 100.0f))) / M_PI;
+          id(buzzer).set_gain(gain);
+  - id: play_button_tone
+    parameters:
+      tone_sel: string
+      rising: bool
+    then:
+      - rtttl.play:
+          id: buzzer
+          rtttl: !lambda |-
+            // Each option is a rising/falling pair: rising plays on
+            // turn-on, falling on turn-off. Octave 7 (e7 = 2637 Hz)
+            // sits on the MLT-8530's 2700 Hz resonance. In octave 6
+            // the 2nd harmonic landed there instead, so the volume
+            // slider mostly changed the pitch. ESPHome's rtttl stops
+            // at b7, so A/C# and Power Up/Down reach down to octave 6
+            // rather than up to octave 8.
+            std::string h = "t:d=4,o=7,b=220:";
+            if (tone_sel == "Pitch D/F#")    return h + (rising ? "16d,16f#"  : "16f#,16d");
+            if (tone_sel == "Pitch E/G#")    return h + (rising ? "16e,16g#"  : "16g#,16e");
+            if (tone_sel == "Pitch G/B")     return h + (rising ? "16g,16b"   : "16b,16g");
+            if (tone_sel == "Pitch A/C#")    return h + (rising ? "16a6,16c#" : "16c#,16a6");
+            if (tone_sel == "Single Beep")   return h + "16e";
+            if (tone_sel == "Double Beep")   return h + "16e,16e";
+            if (tone_sel == "Confirm/Error") return h + (rising ? "16e,16a" : "8a6,8e6");
+            if (tone_sel == "Power Up/Down") return h + (rising ? "16g6,16c,16e,16g" : "16g,16e,16c,16g6");
+            return h + (rising ? "16c,16e" : "16e,16c");   // Pitch C/E
+
+# MLT-8530 magnetic buzzer via NPN low-side switch: active high, so not inverted.
+# No frequency here — rtttl drives it per note.
+output:
+  - platform: ledc
+    id: buzzer_out
+    pin: ${pin_buzzer}
+  # The status LED's green and blue (board contract), common anode, so
+  # inverted: 100% is fully lit. Red is ESPHome's status LED (status_led:
+  # below), not an output. Channels 3-4 on purpose: LEDC channels share a
+  # timer in pairs (0-1, 2-3, 4-5), and the buzzer, on channel 0, retunes its
+  # timer for every note. Green (GPIO4) and blue (GPIO5) are strapping pins,
+  # which only matter at reset.
+  - platform: ledc
+    id: status_led_green
+    channel: 3
+    pin:
+      number: ${pin_status_led_green}
+      inverted: true
+  - platform: ledc
+    id: status_led_blue
+    channel: 4
+    pin:
+      number: ${pin_status_led_blue}
+      inverted: true
+
+# The status LED's red is ESPHome's own status LED: a slow blink for a warning
+# (Wi-Fi down, or no Home Assistant connected), a fast blink for an error, off
+# when all is well. It drives the GPIO directly, so it also works in safe mode.
+status_led:
+  pin:
+    number: ${pin_status_led_red}
+    inverted: true
+
+rtttl:
+  id: buzzer
+  output: buzzer_out
+  gain: 50%   # full volume until Buzzer Volume restores and sets it
+
+number:
+  # 1 is the sharpest tick, more cycles are louder but start to sound like a beep.
+  - platform: template
+    name: "Buzzer Click Cycles"
+    id: buzzer_click_cycles
+    entity_category: ${settings_category}
+    min_value: 1
+    max_value: 8
+    step: 1
+    initial_value: 2
+    optimistic: true
+    restore_value: true
+    mode: box
+  - platform: template
+    name: "Buzzer Volume"
+    id: buzzer_volume
+    entity_category: ${settings_category}
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 60
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    mode: slider
+    on_value:
+      - script.execute:
+          id: buzzer_set_volume
+          percent: !lambda 'return x;'
+
+switch:
+  # The relays, through U9 (enabled by relay_outputs_enable, below).
+  - platform: gpio
+    id: relay_1
+    pin: ${pin_relay_1}
+    internal: true
+  - platform: gpio
+    id: relay_2
+    pin: ${pin_relay_2}
+    internal: true
+  - platform: gpio
+    id: relay_3
+    pin: ${pin_relay_3}
+    internal: true
+  - platform: gpio
+    id: relay_4
+    pin: ${pin_relay_4}
+    internal: true
+  # U9's /OE. Driven low after the relay switches (setup priority HARDWARE,
+  # 800) have set their pins to their restored state, so the buffer's outputs
+  # leave high impedance already showing the right levels. Not on_boot:
+  # merging on_boot across packages is fragile. A config can expose it by
+  # overriding internal (the test firmware does, as "Relay Outputs Enabled").
+  - platform: gpio
+    id: relay_outputs_enable
+    name: "Relay Outputs Enabled"
+    internal: true
+    pin:
+      number: ${pin_relay_oe}
+      inverted: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 200
+
+# ─── Board contract (boards/README.md) ────────────────────────
+# The hardware every config builds on, under fixed ids, all internal. A
+# config names and exposes what it uses with `- id: !extend <id>`.
+
+binary_sensor:
+  # Touch outputs, active low.
+  - platform: gpio
+    id: touch_1
+    internal: true
+    pin:
+      number: ${pin_button_1}
+      inverted: true
+  - platform: gpio
+    id: touch_2
+    internal: true
+    pin:
+      number: ${pin_button_2}
+      inverted: true
+  - platform: gpio
+    id: touch_3
+    internal: true
+    pin:
+      number: ${pin_button_3}
+      inverted: true
+  # Hand-wave input: the edge loop's proximity status (PROX_STAT PS0).
+  - platform: cy8cmbr3xxx
+    id: prox_loop
+    internal: true
+    channel: 0
+    type: proximity
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: backlight_strip
+    internal: true
+    pin: ${pin_led_data}
+    num_leds: ${num_backlights}
+    chipset: SK6812
+    channel_colors: GRBW
+    default_transition_length: 0s
+  # One per button: LED N-1 sits behind button N.
+  - platform: partition
+    id: button_1_led
+    internal: true
+    default_transition_length: 0s
+    segments:
+      - id: backlight_strip
+        from: 0
+        to: 0
+  - platform: partition
+    id: button_2_led
+    internal: true
+    default_transition_length: 0s
+    segments:
+      - id: backlight_strip
+        from: 1
+        to: 1
+  - platform: partition
+    id: button_3_led
+    internal: true
+    default_transition_length: 0s
+    segments:
+      - id: backlight_strip
+        from: 2
+        to: 2
+
+uart:
+  # The LD2410B radar's port. Declared on every board; only configs with the
+  # radar (radar.yaml) use it.
+  - id: radar_uart
+    tx_pin: ${pin_mmwave_tx}
+    rx_pin: ${pin_mmwave_rx}
+    baud_rate: 256000
+    parity: NONE
+    stop_bits: 1

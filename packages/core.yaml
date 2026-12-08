@@ -1,0 +1,93 @@
+# The basics every SwitchRoo config needs: its identity (the ESPHome project
+# name and version), the API, OTA, safe mode, the web page, and the
+# diagnostic entities (Wi-Fi signal, uptime, firmware version, IP address,
+# restart, safe mode and factory reset).
+#
+# Made for ESPHome: no passwords and no keys. The API has no encryption key
+# until you take control in the ESPHome Builder, which writes one into your
+# own config. OTA and the web page are open on your network, like any
+# out-of-the-box ESPHome device; add `password:`/`auth:` in your own config
+# if you want them.
+
+substitutions:
+  name: switchroo
+  friendly_name: SwitchRoo
+  # The firmware release (the vX.Y.Z tag without the v). The factory config
+  # sets it; Home Assistant and the update entity compare against it.
+  firmware_version: "0.0.0"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  # switchroo-XXXXXX, from the last three bytes of the MAC, so two units on
+  # one network never share a name.
+  name_add_mac_suffix: true
+  min_version: 2026.11.2
+  project:
+    # Home Assistant shows the part before the dot as the manufacturer and
+    # the rest as the model, case and all.
+    name: MakerRoo.SwitchRoo
+    version: ${firmware_version}
+
+api:
+  id: api_server
+  # Never reboot because Home Assistant is away: the buttons work locally.
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+  # Upload a .bin from the web page (Firmware Update section), for recovery.
+  - platform: web_server
+    id: ota_web_server
+
+# Boots into a minimal recovery mode (Wi-Fi, API, OTA only) after 10 failed
+# boots in a row, so a bad build can always be replaced over the network.
+safe_mode:
+  id: safe_mode_component
+
+web_server:
+  id: web_ui
+  port: 80
+  version: 3
+
+button:
+  - platform: restart
+    name: "Restart"
+    id: restart_button
+    entity_category: diagnostic
+  - platform: safe_mode
+    name: "Restart in Safe Mode"
+    id: safe_mode_button
+    entity_category: diagnostic
+  # Erases every setting, Wi-Fi included, and restarts as it left the
+  # factory: back to the setup hotspot and Improv.
+  - platform: factory_reset
+    name: "Factory Reset"
+    id: factory_reset_button
+    entity_category: config
+
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi Signal"
+    id: wifi_signal_db
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+    id: uptime_s
+    entity_category: diagnostic
+    update_interval: 60s
+
+text_sensor:
+  - platform: version
+    name: "ESPHome Version"
+    id: esphome_version
+    hide_timestamp: true
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      id: wifi_ip_address
+    ssid:
+      name: "Connected Wi-Fi"
+      id: wifi_ssid

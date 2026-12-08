@@ -1,0 +1,29 @@
+# Build test for the vl53l4cd component. The test.<platform>.yaml files add
+# the platform and the I2C bus (id i2c_bus).
+sensor:
+  # One sensor at the default address, every option set.
+  - platform: vl53l4cd
+    id: tof_default
+    name: Distance
+    i2c_id: i2c_bus
+    timing_budget: 20ms
+    offset: -12
+    xtalk: 15
+    sigma_threshold: 15
+    signal_threshold: 1024
+    update_interval: 100ms
+    signal_rate:
+      name: Signal Rate
+    ambient_rate:
+      name: Ambient Rate
+    range_status:
+      name: Range Status
+  # A second sensor, re-addressed and in autonomous low-power mode.
+  - platform: vl53l4cd
+    id: tof_second
+    name: Second Distance
+    i2c_id: i2c_bus
+    address: 0x30
+    enable_pin: ${enable_pin}
+    timing_budget: 50ms
+    inter_measurement: 200ms

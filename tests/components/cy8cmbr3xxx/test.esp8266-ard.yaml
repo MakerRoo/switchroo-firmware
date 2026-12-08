@@ -1,0 +1,24 @@
+substitutions:
+  interrupt_pin: GPIO12
+
+esphome:
+  name: test-cy8cmbr3xxx
+
+esp8266:
+  board: d1_mini
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [cy8cmbr3xxx]
+
+logger:
+
+i2c:
+  id: i2c_bus
+  sda: GPIO4
+  scl: GPIO5
+
+packages:
+  common: !include common.yaml

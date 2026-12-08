@@ -1,0 +1,116 @@
+# Getting a new unit onto Wi-Fi, the Made for ESPHome way. The firmware has
+# no network built in. Until it has one, it offers three ways to set it:
+#
+# - Improv over Bluetooth: Home Assistant finds the switch on its own (or use
+#   improv-wifi.com in Chrome). The status LED glows blue: press button 1 to
+#   allow setup, and the LED blinks while it's allowed (1 minute). Pressing
+#   button 1 also toggles relay 1, as it always does.
+# - The setup hotspot: an open Wi-Fi network named after the switch
+#   (switchroo-XXXXXX). Join it from a phone and a page opens to choose your
+#   network (the captive portal); if it doesn't, browse to 192.168.4.1.
+# - Improv over serial: the recovery page sets Wi-Fi straight after flashing
+#   over the programming pads.
+#
+# Setup sounds (they play at Buzzer Volume, whatever Button Sounds
+# says; the docs have a recording of each, made by tools/render_sounds.py):
+#   setup allowed    two quick rising pips: button 1 allowed Bluetooth setup
+#   connected        a rising four-note chime: first time on the network
+#   setup failed     two falling notes: it couldn't join the network given
+#                    over Bluetooth (the hotspot page has no failure hook)
+#
+# If the saved network goes away, the hotspot comes back after a minute of
+# failed tries, so the switch can always be moved to a new network.
+# Needs a board file (touch_1 and status_led_blue).
+
+substitutions:
+  # RTTTL, octave 6-7 to sit near the MLT-8530's 2700 Hz resonance.
+  sound_setup_allowed: "allowed:d=16,o=7,b=200:e,a"
+  sound_connected: "connected:d=16,o=6,b=180:g,c7,e7,8g7"
+  sound_setup_failed: "failed:d=8,o=7,b=140:e,4a6"
+
+wifi:
+  id: wifi_component
+  # Open on purpose (Made for ESPHome bans passwords). It's only up while the
+  # switch has no working network.
+  ap: {}
+  # Never restart for lack of Wi-Fi (the default is 15 min): the buttons and
+  # relays work without it, and a restart blinks them off.
+  reboot_timeout: 0s
+  # The setup chime, on the first connection after the factory or a factory
+  # reset, however the network was set (hotspot, Bluetooth or serial).
+  on_connect:
+    - if:
+        condition:
+          lambda: return id(setup_chime_pending);
+        then:
+          - globals.set:
+              id: setup_chime_pending
+              value: "false"
+          - script.execute: play_setup_chime
+
+captive_portal:
+
+improv_ble:
+  id: improv_ble_component
+  authorizer: touch_1
+  status_indicator: status_led_blue
+  # Also chime when Wi-Fi is changed over Bluetooth later.
+  on_provisioned:
+    - script.execute: play_setup_chime
+  # A failed connection shows up as provisioning -> authorised: on_state's
+  # `error` is always ERROR_NONE in ESPHome 2026.11 (set_error_ never sets
+  # error_state_), so it can't be used.
+  on_state:
+    - if:
+        condition:
+          lambda: |-
+            return state == improv::STATE_AUTHORIZED &&
+                   id(improv_last_state) == improv::STATE_PROVISIONING;
+        then:
+          - rtttl.play:
+              id: buzzer
+              rtttl: ${sound_setup_failed}
+        else:
+          - if:
+              condition:
+                lambda: return state == improv::STATE_AUTHORIZED;
+              then:
+                - rtttl.play:
+                    id: buzzer
+                    rtttl: ${sound_setup_allowed}
+    - globals.set:
+        id: improv_last_state
+        value: !lambda return (int) state;
+
+improv_serial:
+
+globals:
+  # Saved, so it survives restarts; a factory reset sets it back to true.
+  - id: setup_chime_pending
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  - id: setup_chime_played
+    type: bool
+    initial_value: "false"
+  # Improv's previous state, to spot a failed connection (see on_state).
+  - id: improv_last_state
+    type: int
+    initial_value: "0"
+
+script:
+  # The connected chime, once per boot at most (on_connect and Improv's
+  # on_provisioned can both fire for one setup).
+  - id: play_setup_chime
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: return !id(setup_chime_played);
+          then:
+            - globals.set:
+                id: setup_chime_played
+                value: "true"
+            - rtttl.play:
+                id: buzzer
+                rtttl: ${sound_connected}
