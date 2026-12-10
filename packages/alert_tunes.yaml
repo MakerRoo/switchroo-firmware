@@ -1,7 +1,9 @@
 # Tune names for the Alert Tune select, as a select options list. Each name
 # must be in switchroo::TUNES (components/switchroo), which holds the RTTTL;
-# alerts.yaml warns at boot about any that isn't. Keep Doorbell first: a
-# select restores its choice by position.
+# alerts.yaml warns at boot about any that isn't. The exceptions are the
+# Custom slots, which play the Alert Tune Custom text entities in
+# alerts.yaml. A select restores its choice by position, so keep Doorbell
+# first and add new names only at the end.
 # Used with: options: !include alert_tunes.yaml
 - "Doorbell"
 - "Doorbell Twice"
@@ -18,3 +20,18 @@
 - "Ode to Joy"
 - "Für Elise"
 - "Scale (high)"
+- "Station Chime"
+- "Shave and a Haircut"
+- "Twinkle Twinkle"
+- "Happy Birthday"
+- "Mountain King"
+- "Brahms' Lullaby"
+- "Eine kleine Nachtmusik"
+- "Pop Goes the Weasel"
+- "Auld Lang Syne"
+- "Amazing Grace"
+- "London Bridge"
+- "Frère Jacques"
+- "Custom 1"
+- "Custom 2"
+- "Custom 3"

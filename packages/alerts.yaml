@@ -7,10 +7,14 @@
 # sort together in Home Assistant. From an automation, call
 # the actions instead (esphome.<device>_play_tune and friends), which take
 # the tune or effect directly:
-#   play_tune     tune: a name from alert_tunes.yaml, e.g. "Doorbell"
+#   play_tune     tune: a name from alert_tunes.yaml, e.g. "Doorbell" or
+#                 "Custom 1"
 #   play_rtttl    melody: any RTTTL string
 #   play_haptic   effect: a DRV2605L effect number, 1-123
 #   stop_tune
+# Your own tunes: paste an RTTTL string (up to 255 characters) into Alert
+# Tune Custom 1-3, then pick Custom 1-3 in Alert Tune. They're kept in flash
+# through reboots and firmware updates.
 # Buzzer Volume applies; Button Sounds doesn't, so alerts play even when
 # presses are silent.
 
@@ -53,11 +57,13 @@ esphome:
     - priority: -100
       then:
         # Catch a tune name with no RTTTL in switchroo::TUNES (a typo in
-        # either list).
+        # either list). The Custom slots are played from text entities.
         - lambda: |-
-            for (size_t i = 0; i < id(alert_tune).size(); i++)
-              if (switchroo::tune_rtttl(id(alert_tune).option_at(i)) == nullptr)
-                ESP_LOGW("alerts", "Alert tune '%s' has no RTTTL in switchroo::TUNES", id(alert_tune).option_at(i));
+            for (size_t i = 0; i < id(alert_tune).size(); i++) {
+              const std::string name = id(alert_tune).option_at(i);
+              if (name.rfind("Custom ", 0) != 0 && switchroo::tune_rtttl(name) == nullptr)
+                ESP_LOGW("alerts", "Alert tune '%s' has no RTTTL in switchroo::TUNES", name.c_str());
+            }
 
 script:
   - id: play_alert_tune
@@ -65,12 +71,61 @@ script:
       tune: string
     then:
       - lambda: |-
+          text::Text *custom = nullptr;
+          if (tune == "Custom 1") custom = id(alert_custom_tune_1);
+          else if (tune == "Custom 2") custom = id(alert_custom_tune_2);
+          else if (tune == "Custom 3") custom = id(alert_custom_tune_3);
+          if (custom != nullptr) {
+            if (custom->state.empty()) {
+              ESP_LOGW("alerts", "%s is empty: paste an RTTTL string into Alert Tune %s", tune.c_str(), tune.c_str());
+              return;
+            }
+            id(buzzer).play(custom->state);
+            return;
+          }
           const char *rtttl = switchroo::tune_rtttl(tune);
           if (rtttl == nullptr) {
             ESP_LOGW("alerts", "No tune called '%s'", tune.c_str());
             return;
           }
           id(buzzer).play(rtttl);
+
+# Slots for your own tunes, played by the Custom 1-3 options of Alert Tune.
+# 255 characters is ESPHome's limit for a text entity.
+text:
+  - platform: template
+    name: "Alert Tune Custom 1"
+    id: alert_custom_tune_1
+    icon: mdi:music-note
+    entity_category: config
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 4}
+    mode: text
+    max_length: 255
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+  - platform: template
+    name: "Alert Tune Custom 2"
+    id: alert_custom_tune_2
+    icon: mdi:music-note
+    entity_category: config
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 5}
+    mode: text
+    max_length: 255
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+  - platform: template
+    name: "Alert Tune Custom 3"
+    id: alert_custom_tune_3
+    icon: mdi:music-note
+    entity_category: config
+    web_server: {sorting_group_id: alerts_group, sorting_weight: 6}
+    mode: text
+    max_length: 255
+    optimistic: true
+    restore_value: true
+    initial_value: ""
 
 select:
   - platform: template

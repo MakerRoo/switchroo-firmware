@@ -64,7 +64,8 @@ inline void apply_named_colour(light::LightState *lt, const std::string &name) {
 // ── Buzzer tunes ──────────────────────────────────────────────────────────────
 // RTTTL by tune name. Each select that plays tunes lists the names it offers.
 // rtttl covers octaves 4-7; the MLT-8530 buzzer is loudest near its 2700 Hz
-// resonance (octave 7), so tunes down around octave 5 play noticeably quieter.
+// resonance (octave 7). Octaves 4 and 5 are softer but loud enough (bench,
+// 2026-12-10), so tunes stay at the pitch they're written in.
 struct Tune {
   const char *name;
   const char *rtttl;
@@ -81,7 +82,7 @@ inline const Tune TUNES[] = {
   {"Power Down",     "powerdown:d=4,o=5,b=200:16c7,16g6,16e6,16c6"},
   {"Scale",          "scale:d=8,o=5,b=180:c,d,e,f,g,a,b,c6"},
   {"Beethoven 5th",  "beethoven:d=8,o=5,b=125:g,g,g,2d#,p,f,f,f,2d"},
-  {"Star Wars",      "starwars:d=4,o=5,b=45:32p,32f#,32f#,32f#,8b.,8f#.6,32e6,32d#6,32c#6,8b.6,16f#.6,32e6,32d#6,32c#6,8b.6,16f#.6,32e6,32d#6,32e6,8c#.6"},
+  {"Star Wars",      "starwars:d=4,o=5,b=45:32p,32f#,32f#,32f#,8b.,8f#6.,32e6,32d#6,32c#6,8b6.,16f#6.,32e6,32d#6,32c#6,8b6.,16f#6.,32e6,32d#6,32e6,8c#6."},
   {"Mario",          "mario:d=4,o=5,b=100:16e6,16e6,32p,8e6,16c6,8e6,8g6,8p,8g,8p"},
   {"Tetris",         "tetris:d=4,o=5,b=160:e6,8b,8c6,d6,8c6,8b,a,8a,8c6,e6,8d6,8c6,8b,8b,8c6,d6,e6,c6,a,2a"},
   {"Imperial March", "imperial:d=4,o=5,b=100:e,e,e,8c,16p,16g,e,8c,16p,16g,e,p,b,b,b,8c6,16p,16g,d#,8c,16p,16g,e,8p"},
@@ -97,6 +98,22 @@ inline const Tune TUNES[] = {
   {"Für Elise",          "furelise:d=16,o=6,b=90:e7,d#7,e7,d#7,e7,b,d7,c7,8a,p,c,e,a,8b,p,e,g#,b,8c7,p,e,e7,d#7,e7,d#7,e7,b,d7,c7,8a,p,c,e,a,8b,p,e,c7,b,4a"},
   {"Fanfare",            "fanfare:d=8,o=6,b=140:g,c7,e7,4g7,e7,2g7"},
   {"Scale (high)",       "scalehigh:d=8,o=6,b=180:c,d,e,f,g,a,b,c7,d7,e7,f7,g7,a7,b7"},
+  // Octave 5 as found: loud enough on the MLT-8530 (bench, 2026-12-10).
+  {"Station Chime",      "station:d=16,o=5,b=106:d,f,p,a,p,f,4d"},
+  // Public domain, converted note for note from the score on each tune's
+  // English Wikipedia page, at the score's octave (Mountain King up two, into
+  // rtttl's range). The tempo is the score's where it gives one.
+  {"Shave and a Haircut",    "shave:d=4,o=5,b=180:c,8g4,8g4,g#4,g4,p,b4,c"},
+  {"Twinkle Twinkle",        "twinkle:d=4,o=5,b=120:c4,c4,g4,g4,a4,a4,2g4,f4,f4,e4,e4,d4,d4,2c4"},
+  {"Happy Birthday",         "birthday:d=4,o=5,b=90:8d4.,16d4,e4,d4,g4,2f#4,8d4.,16d4,e4,d4,a4,2g4"},
+  {"Mountain King",          "mtnking:d=4,o=5,b=138:8b4,8c#,8d,8e,8f#,8d,f#,8f,8c#,f,8e,8c,e,8b4,8c#,8d,8e,8f#,8d,8f#,8b,8a,8f#,8d,8f#,a"},
+  {"Brahms' Lullaby",        "lullaby:d=4,o=5,b=100:8g4,8g4,a#4.,8g4,g4,a#4,p,8g4,8a#4,d#,d.,8c,c,a#4"},
+  {"Eine kleine Nachtmusik", "nachtmus:d=4,o=5,b=148:g,8p,8d,g,8p,8d,8g,8d,8g,8b,d6"},
+  {"Pop Goes the Weasel",    "weasel:d=4,o=5,b=126:c4,8c4,d4,8d4,8e4,8g4,8e4,c4.,c4,8c4,d4,8d4,e4.,8c4,8p,8p,c4,8c4,d4,8d4,8e4,8g4,8e4,c4.,8a4,8p,8p,d4,8f4,e4.,8c4"},
+  {"Auld Lang Syne",         "auldlang:d=4,o=5,b=100:c4,f4.,8f4,f4,a4,g4.,8f4,g4,a4,f4.,8f4,a4,c,2d."},
+  {"Amazing Grace",          "amazing:d=4,o=5,b=63:d4,2g4,8b4,8g4,2b4,a4,2g4,e4,2d4"},
+  {"London Bridge",          "london:d=4,o=5,b=110:8c.,16d,8c,8a#4,8a4,8a#4,c,8g4,8a4,a#4,8a4,8a#4,c,8c.,16d,8c,8a#4,8a4,8a#4,c,g4,c,8a4,f4."},
+  {"Frère Jacques",          "frere:d=4,o=5,b=120:f4,g4,a4,f4,f4,g4,a4,f4,a4,a#4,2c,a4,a#4,2c"},
 };
 // clang-format on
 
